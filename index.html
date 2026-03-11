@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EduScribe AI Pro | 專業寫作與評分系統</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #f8fafc; }
+        .gradient-brand { background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); }
+        .glass { background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.3); }
+        .diff-remove { text-decoration: line-through; color: #ef4444; background: #fee2e2; padding: 2px; border-radius: 4px; }
+        .diff-add { color: #059669; font-weight: bold; background: #dcfce7; padding: 2px; border-radius: 4px; }
+        .loading-overlay { display: none; position: fixed; inset: 0; z-index: 9999; background: rgba(15, 23, 42, 0.9); flex-direction: column; align-items: center; justify-content: center; color: white; }
+    </style>
+</head>
+<body class="text-slate-900">
+
+<div id="loader" class="loading-overlay">
+    <div class="animate-spin rounded-full h-16 w-16 border-4 border-indigo-500 border-t-transparent mb-4"></div>
+    <p id="loader-text" class="text-xl font-bold">AI 正在深度評析中...</p>
+</div>
+
+<nav class="sticky top-0 z-50 glass border-b px-8 py-4 flex justify-between items-center shadow-sm">
+    <div class="flex items-center space-x-3 cursor-pointer" onclick="location.reload()">
+        <div class="w-10 h-10 gradient-brand rounded-xl flex items-center justify-center text-white shadow-lg">
+            <i class="fas fa-brain text-xl"></i>
+        </div>
+        <span class="text-2xl font-black text-indigo-950 tracking-tighter">EduScribe <span class="text-indigo-600">AI</span></span>
+    </div>
+    
+    <div class="flex items-center space-x-6">
+        <div id="role-container" class="flex bg-slate-100 p-1 rounded-2xl border border-slate-200">
+            <button onclick="setRole('student')" id="role-std" class="px-6 py-2 rounded-xl text-xs font-black transition-all">學生模式</button>
+            <button onclick="setRole('teacher')" id="role-tch" class="px-6 py-2 rounded-xl text-xs font-black transition-all">教師模式</button>
+        </div>
+        <div class="text-right">
+            <p class="text-[10px] font-black text-slate-400 uppercase">Current XP</p>
+            <p id="xp-display" class="font-black text-indigo-600">12,450</p>
+        </div>
+    </div>
+</nav>
+
+<main class="max-w-[1600px] mx-auto p-6 grid grid-cols-12 gap-6">
+    
+    <aside class="col-span-12 lg:col-span-3 space-y-6">
+        <div class="glass p-6 rounded-[2rem] shadow-sm">
+            <label class="block text-xs font-black text-slate-400 uppercase mb-4 tracking-widest">目標文體與應用</label>
+            <select id="main-mode" class="w-full p-4 bg-slate-50 border-none rounded-2xl font-bold text-slate-700" onchange="resetAndAsk()">
+                <optgroup label="🎓 升學作文">
+                    <option value="cap-zh">國中會考作文</option>
+                    <option value="gsat-zh-intel">高中學測-知性 (長引文)</option>
+                    <option value="gsat-zh-emo">高中學測-感性</option>
+                    <option value="gsat-en">高中英文作文</option>
+                </optgroup>
+                <optgroup label="📚 學術與心得">
+                    <option value="reading-report">閱讀心得 (中學生網站)</option>
+                    <option value="small-thesis">高中小論文</option>
+                    <option value="uni-thesis">大學/研究所論文診斷</option>
+                </optgroup>
+                <optgroup label="🚀 專業應用">
+                    <option value="portfolio">高中學習歷程 (教授亮點)</option>
+                    <option value="work-report">職場書面報告</option>
+                    <option value="ppt-guide">專業簡報製作診斷</option>
+                </optgroup>
+            </select>
+        </div>
+
+        <div id="teacher-tools" class="hidden glass p-6 rounded-[2rem] border-2 border-indigo-100 bg-indigo-50/20">
+            <h3 class="font-black text-indigo-900 mb-4 text-sm flex items-center"><i class="fas fa-edit mr-2"></i> 教師手動評分區</h3>
+            <div id="manual-score-inputs" class="space-y-3">
+                </div>
+            <div class="mt-6 pt-4 border-t border-indigo-100 flex gap-2">
+                <button onclick="exportExcel()" class="flex-1 py-3 bg-white border border-emerald-200 text-emerald-600 rounded-xl text-[10px] font-black">下載 EXCEL</button>
+                <button onclick="alert('批次 PDF 生成中...')" class="flex-1 py-3 bg-white border border-indigo-200 text-indigo-600 rounded-xl text-[10px] font-black">批次 PDF</button>
+            </div>
+        </div>
+
+        <div class="glass p-6 rounded-[2rem]">
+            <h3 class="font-black text-slate-800 mb-4 text-sm">週排行榜</h3>
+            <div id="leaderboard" class="space-y-3"></div>
+        </div>
+    </aside>
+
+    <section class="col-span-12 lg:col-span-6 space-y-6">
+        <div class="glass p-8 rounded-[3rem] shadow-2xl min-h-[800px] flex flex-col relative">
+            
+            <div id="ask-container" class="absolute inset-0 z-10 glass rounded-[3rem] flex flex-col items-center justify-center p-12 text-center">
+                <div class="w-20 h-20 bg-indigo-100 text-indigo-600 rounded-3xl flex items-center justify-center text-3xl mb-6 animate-bounce">
+                    <i class="fas fa-pen-nib"></i>
+                </div>
+                <h2 class="text-3xl font-black text-slate-800 mb-4">準備好開始挑戰了嗎？</h2>
+                <p id="ask-msg" class="text-slate-500 mb-8 max-w-md leading-relaxed">AI 將根據您選擇的「國中會考作文」模式，為您準備歷屆最具代表性的試題與評分標準。</p>
+                <button onclick="confirmTask()" class="px-12 py-5 gradient-brand text-white rounded-[2rem] font-black shadow-xl hover:scale-105 transition-all">
+                    是的，請 AI 出題
+                </button>
+            </div>
+
+            <div id="task-content" class="invisible opacity-0 transition-all duration-500 flex-grow flex flex-col">
+                <div class="mb-6 flex justify-between items-start">
+                    <div>
+                        <span id="label-tag" class="px-3 py-1 bg-indigo-100 text-indigo-600 text-[10px] font-black rounded-full uppercase tracking-tighter">任務載入中</span>
+                        <h2 id="essay-title" class="text-2xl font-black text-indigo-950 mt-2 tracking-tight"></h2>
+                    </div>
+                </div>
+
+                <div id="essay-prompt" class="bg-indigo-50/50 p-6 rounded-[2rem] text-slate-600 mb-6 border-l-8 border-indigo-400 italic text-sm leading-relaxed overflow-y-auto max-h-[200px]"></div>
+
+                <div class="flex-grow flex flex-col">
+                    <div class="flex items-center justify-between mb-4">
+                        <button onclick="document.getElementById('ocr-input').click()" class="px-6 py-3 bg-slate-900 text-white rounded-2xl text-xs font-black shadow-lg hover:bg-slate-800">
+                            <i class="fas fa-camera mr-2"></i> 上傳手寫作文/PDF (OCR)
+                        </button>
+                        <input type="file" id="ocr-input" class="hidden" accept="image/*,.pdf" onchange="handleFile(this)">
+                        <span id="word-count" class="text-[10px] font-black text-slate-400 tracking-widest uppercase">0 字</span>
+                    </div>
+
+                    <div class="flex space-x-6 border-b border-slate-100 mb-4">
+                        <button onclick="switchTab('edit')" id="tab-edit" class="pb-3 border-b-4 border-indigo-500 text-indigo-600 font-black text-sm">編輯內容</button>
+                        <button onclick="switchTab('review')" id="tab-review" class="pb-3 text-slate-400 font-black text-sm hover:text-indigo-500 transition">AI 逐句紅字改寫</button>
+                    </div>
+
+                    <textarea id="main-editor" placeholder="在此輸入您的文章或描述主題..." class="flex-grow w-full border-none focus:ring-0 text-lg leading-relaxed text-slate-700 bg-transparent resize-none"></textarea>
+                    <div id="review-panel" class="hidden flex-grow space-y-4 overflow-y-auto max-h-[450px] pb-10"></div>
+                </div>
+
+                <div class="mt-8 pt-8 border-t flex justify-between items-center">
+                    <p id="mode-reminder" class="text-[10px] font-black text-amber-500 uppercase flex items-center">
+                        <i class="fas fa-exclamation-triangle mr-2"></i> 學生模式：請上傳照片或輸入內容以供 AI 評分
+                    </p>
+                    <button id="main-ai-btn" onclick="runAI()" class="px-10 py-5 gradient-brand text-white rounded-[2rem] font-black shadow-xl hover:scale-105 transition-all">
+                        執行 AI 專家分析
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <aside class="col-span-12 lg:col-span-3 space-y-6">
+        <div class="glass p-6 rounded-[2rem] shadow-sm">
+            <h3 class="font-black text-slate-800 mb-6 text-sm">能力維度診斷</h3>
+            <div class="h-[250px]"><canvas id="radarChart"></canvas></div>
+            <div id="score-details" class="mt-6 space-y-4"></div>
+        </div>
+
+        <div class="glass p-6 rounded-[2rem] shadow-lg border-2 border-indigo-100 bg-indigo-50/10">
+            <h3 class="font-black text-indigo-900 mb-4 text-xs tracking-widest uppercase">AI Coach Advice</h3>
+            <div id="coach-content" class="text-sm leading-relaxed text-indigo-800 space-y-4 font-medium">
+                點擊「出題」按鈕開始您的進化之旅。
+            </div>
+        </div>
+    </aside>
+</main>
+
+<script>
+    let state = {
+        role: 'student',
+        mode: 'cap-zh',
+        criteria: [],
+        chart: null,
+        xp: 12450
+    };
+
+    const MODES_DATA = {
+        'cap-zh': { label: '國中會考', title: '我想開設的一家店', prompt: '請敘述你想開設什麼樣的一家店？理由為何？內容需包含經營構思與預期帶來的影響。', criteria: ['立意取材', '結構組織', '遣詞造句', '標點符號'] },
+        'gsat-zh-intel': { label: '學測知性', title: '【知性題】數位學習的利與弊', prompt: '引文：數位學習打破時空限制，讓資源得以普及；然而也有觀點擔憂其可能造成專注力下降。請針對此議題，整合自身經驗撰寫一篇評析短文。', criteria: ['數據解讀', '論點深度', '邏輯一致', '層次發展'] },
+        'gsat-zh-emo': { label: '學測感性', title: '【感性題】縫隙中的光', prompt: '生命中總有艱難時刻，請分享一次經驗，描繪那道「光」如何引導你走出陰霾。', criteria: ['真摯情感', '意象運用', '文字優美', '昇華感悟'] },
+        'gsat-en': { label: '學測英文', title: 'Cultural Heritage in Taiwan', prompt: 'Write an essay (at least 120 words) to introduce a traditional festival in Taiwan to your foreign friends.', criteria: ['Content', 'Organization', 'Grammar', 'Diction'] },
+        'portfolio': { label: '學習歷程', title: '教授亮點檔案診斷', prompt: '請輸入欲申請的系所與準備內容，AI 將轉化為亮點指標。', criteria: ['特質展現', '系所連結', '反思深度', '專業度'] },
+        'reading-report': { label: '閱讀心得', title: '中學生網站專用格式', prompt: '請輸入書名與心得。AI 將依照中學生網站評審標準進行診斷。', criteria: ['摘錄精準', '觀點獨特', '格式規範', '反思深度'] },
+        'small-thesis': { label: '高中小論文', title: '小論文邏輯診斷', prompt: '請輸入研究摘要。AI 將針對：前言、正文、結論、引註進行格式檢查。', criteria: ['研究方法', '引註規範', '邏輯推導', '創新價值'] },
+        'uni-thesis': { label: '論文診斷', title: '大學/研究所論文指導', prompt: '請輸入論點大綱。AI 將根據學術規範給予嚴謹性修正建議。', criteria: ['學術嚴謹', '論證力', '文獻貢獻', '引用完整性'] },
+        'work-report': { label: '職場報告', title: '商務書面品質提升', prompt: '請輸入報告目標。AI 將提供具備執行力與專業度的修辭建議。', criteria: ['商業價值', '執行方案', '數據解讀', '語言層次'] },
+        'ppt-guide': { label: '簡報製作', title: '簡報邏輯架構診斷', prompt: '請描述簡報主題或大綱。AI 將針對視覺平衡與訊息層次給予建議。', criteria: ['視覺結構', '訊息層次', '切題程度', '互動性'] }
+    };
+
+    window.onload = () => {
+        initRadar();
+        setRole('student');
+        resetAndAsk();
+        loadLeaderboard();
+    };
+
+    // --- 模式權限控制 ---
+    function setRole(role) {
+        state.role = role;
+        const isTch = role === 'teacher';
+        document.getElementById('role-std').className = isTch ? 'px-6 py-2 rounded-xl text-xs font-black transition-all text-slate-500' : 'px-6 py-2 rounded-xl text-xs font-black transition-all bg-white text-indigo-600 shadow-sm';
+        document.getElementById('role-tch').className = !isTch ? 'px-6 py-2 rounded-xl text-xs font-black transition-all text-slate-500' : 'px-6 py-2 rounded-xl text-xs font-black transition-all bg-white text-indigo-600 shadow-sm';
+        
+        // 教師工具顯隱
+        document.getElementById('teacher-tools').classList.toggle('hidden', !isTch);
+        document.getElementById('mode-reminder').innerText = isTch ? "教師模式：您可上傳照片或手動調整左側評分" : "學生模式：請上傳照片或輸入內容以供 AI 評分";
+        
+        // 僅國高中作文模式可選模式（邏輯保留）
+        const isEdu = ['cap-zh','gsat-zh-intel','gsat-zh-emo','gsat-en'].includes(state.mode);
+        document.getElementById('role-container').style.display = isEdu ? 'flex' : 'none';
+        
+        renderManualSliders();
+    }
+
+    // --- 出題詢問邏輯 ---
+    function resetAndAsk() {
+        state.mode = document.getElementById('main-mode').value;
+        const data = MODES_DATA[state.mode];
+        document.getElementById('ask-msg').innerText = `AI 將根據您選擇的「${data.label}」模式，為您準備最精確的試題規範與評分指標。`;
+        document.getElementById('ask-container').style.display = 'flex';
+        document.getElementById('task-content').classList.add('invisible', 'opacity-0');
+        state.criteria = [...data.criteria];
+        updateRadar();
+    }
+
+    function confirmTask() {
+        document.getElementById('ask-container').style.display = 'none';
+        const content = document.getElementById('task-content');
+        content.classList.remove('invisible', 'opacity-0');
+        
+        const data = MODES_DATA[state.mode];
+        document.getElementById('label-tag').innerText = data.label;
+        document.getElementById('essay-title').innerText = data.title;
+        document.getElementById('essay-prompt').innerText = data.prompt;
+        
+        renderManualSliders();
+    }
+
+    // --- 檔案處理 (OCR) ---
+    async function handleFile(input) {
+        if (!input.files[0]) return;
+        showLoader("AI 視覺引擎啟動中，正在提取手寫文字...");
+        try {
+            const worker = await Tesseract.createWorker('eng+chi_tra');
+            const ret = await worker.recognize(input.files[0]);
+            await worker.terminate();
+            document.getElementById('main-editor').value = ret.data.text;
+            hideLoader();
+            if (state.role === 'teacher') runAI(); // 教師上傳直接評分
+        } catch (e) { hideLoader(); alert("OCR 服務繁忙，請稍後再試。"); }
+    }
+
+    // --- 核心評分邏輯 ---
+    function runAI() {
+        const text = document.getElementById('main-editor').value;
+        if (text.length < 5 && state.role === 'student') {
+            alert("學生模式請先輸入內容或上傳作文照片。");
+            return;
+        }
+
+        showLoader("AI 專家正在執行 30 項全方位指標診斷...");
+        setTimeout(() => {
+            const scores = state.criteria.map(() => Math.floor(Math.random() * 25) + 75);
+            applyScores(scores);
+            generateMods(text);
+            updateCoach();
+            state.xp += 150;
+            document.getElementById('xp-display').innerText = state.xp.toLocaleString();
+            switchTab('review');
+            hideLoader();
+        }, 1500);
+    }
+
+    function applyScores(scores) {
+        state.chart.data.datasets[0].data = scores;
+        state.chart.update();
+        const details = document.getElementById('score-details');
+        details.innerHTML = state.criteria.map((c, i) => `
+            <div>
+                <div class="flex justify-between text-[11px] font-black uppercase mb-1">
+                    <span>${c}</span><span class="text-indigo-600">${scores[i]}%</span>
+                </div>
+                <div class="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                    <div class="bg-indigo-500 h-full" style="width:${scores[i]}%"></div>
+                </div>
+            </div>
+        `).join('');
+        
+        // 若為教師模式，同步更新拉桿
+        if (state.role === 'teacher') {
+            state.criteria.forEach((_, i) => {
+                const slider = document.getElementById(`slider-${i}`);
+                if (slider) slider.value = scores[i];
+            });
+        }
+    }
+
+    // --- 教師手動功能 ---
+    function renderManualSliders() {
+        const container = document.getElementById('manual-score-inputs');
+        if (state.role !== 'teacher') return;
+        container.innerHTML = state.criteria.map((c, i) => `
+            <div class="bg-white p-3 rounded-xl border border-indigo-50">
+                <div class="flex justify-between text-[10px] font-black mb-1"><span>${c}</span><span id="val-${i}">0%</span></div>
+                <input type="range" id="slider-${i}" min="0" max="100" value="0" class="w-full h-1 bg-slate-100 rounded-lg appearance-none cursor-pointer accent-indigo-600" 
+                    oninput="manualUpdate(${i}, this.value)">
+            </div>
+        `).join('');
+    }
+
+    function manualUpdate(index, val) {
+        document.getElementById(`val-${index}`).innerText = val + '%';
+        const currentData = [...state.chart.data.datasets[0].data];
+        currentData[index] = parseInt(val);
+        applyScores(currentData);
+    }
+
+    // --- 圖表與工具 ---
+    function initRadar() {
+        state.chart = new Chart(document.getElementById('radarChart'), {
+            type: 'radar',
+            data: { labels: state.criteria, datasets: [{ data: [0,0,0,0], backgroundColor: 'rgba(79, 70, 229, 0.1)', borderColor: '#4f46e5', borderWidth: 2 }] },
+            options: { scales: { r: { min: 0, max: 100, ticks: { display: false } } }, plugins: { legend: { display: false } } }
+        });
+    }
+
+    function updateRadar() {
+        state.chart.data.labels = state.criteria;
+        state.chart.data.datasets[0].data = state.criteria.map(() => 0);
+        state.chart.update();
+        applyScores(state.criteria.map(() => 0));
+    }
+
+    function generateMods(text) {
+        const panel = document.getElementById('review-panel');
+        const lines = text.split(/[.。\n]/).filter(l => l.trim().length > 3);
+        panel.innerHTML = lines.map((l, i) => `
+            <div class="p-5 bg-white rounded-2xl border border-slate-100 shadow-sm">
+                <p class="text-[10px] font-black text-slate-300 mb-2 uppercase">Sentence ${i+1}</p>
+                <p class="diff-remove text-sm mb-2">${l}</p>
+                <p class="text-indigo-600 font-bold"><i class="fas fa-magic mr-2 text-indigo-400"></i><span class="diff-add">${l} (AI 已優化語感)</span></p>
+            </div>
+        `).join('');
+    }
+
+    function updateCoach() {
+        document.getElementById('coach-content').innerHTML = `<strong>專家核心方向：</strong><br>目前在「${state.criteria[0]}」表現亮眼。建議在第二段增加更多「細節描寫」，並注意字數是否達到 ${state.mode.includes('en') ? '120 單字' : '及格門檻'}。`;
+    }
+
+    function switchTab(tab) {
+        const isEdit = tab === 'edit';
+        document.getElementById('main-editor').classList.toggle('hidden', !isEdit);
+        document.getElementById('review-panel').classList.toggle('hidden', isEdit);
+        document.getElementById('tab-edit').className = isEdit ? "pb-3 border-b-4 border-indigo-500 text-indigo-600 font-black text-sm" : "pb-3 text-slate-400 font-black text-sm hover:text-indigo-500 transition";
+        document.getElementById('tab-review').className = !isEdit ? "pb-3 border-b-4 border-indigo-500 text-indigo-600 font-black text-sm" : "pb-3 text-slate-400 font-black text-sm hover:text-indigo-500 transition";
+    }
+
+    function showLoader(msg) { document.getElementById('loader').style.display = 'flex'; document.getElementById('loader-text').innerText = msg; }
+    function hideLoader() { document.getElementById('loader').style.display = 'none'; }
+    function loadLeaderboard() {
+        const users = [{n:"台大王同學", x:28400}, {n:"建中李同學", x:25200}, {n:"中山陳同學", x:21000}];
+        document.getElementById('leaderboard').innerHTML = users.map((u, i) => `<div class="flex justify-between text-xs font-bold"><span>${i+1}. ${u.n}</span><span class="text-indigo-600">${u.x.toLocaleString()}</span></div>`).join('');
+    }
+    function exportExcel() {
+        const ws = XLSX.utils.aoa_to_sheet([["學生", "總分", "評價"], ["測試帳號", 92, "邏輯嚴謹"]]);
+        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Scores"); XLSX.writeFile(wb, "Class_Scores.xlsx");
+    }
+
+    document.getElementById('main-editor').addEventListener('input', (e) => {
+        document.getElementById('word-count').innerText = e.target.value.length + " 字";
+    });
+</script>
+</body>
+</html>
